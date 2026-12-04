@@ -98,7 +98,8 @@ let cfg=Object.assign({m:'',o:'',a:'',t:''},J('cfg',{})),loc=J('loc',{}),raw=J('
 let cust=J('cust',[]),pend=J('pend',[]),fl='all',so='az',pq='',tab='list',q='',hq='',hprod='',disc=false,onlyPar=false,D={items:[],M:[]};
 // inventory state
 const DEFLOC=['Bathroom','Pantry','Fridge','Freezer','Cleaning Cupboard','Medicine Cabinet'],SOON=7;
-let sec=LS.getItem('sec')||'groc',inv=J('inv',{items:[],manual:[],locs:[]}),oq=J('oq',[]),imsg='',iloc='all',ifl='all',iso='az',iqs='',busy=false,lastS=Date.now();
+let sec=LS.getItem('sec')||'groc',inv=J('inv',{items:[],manual:[],locs:[]}),oq=J('oq',[]),imsg='',iloc='all',ifl='all',iso='az',iqs='',busy=false,lastS=Date.now(),isync=LS.getItem('isynced')||'';
+const EXPECT='hv-2026-12-02.1',why=e=>e.message=='NETWORK'?"can't reach Google Apps Script (open ⚙︎ > Test connection)":(e.message||String(e));
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const fmt=n=>Math.round(n).toLocaleString('en-US');
 function csv(t){const r=[];let w=[],c='',qt=false;for(let i=0;i<t.length;i++){const h=t[i];if(qt){if(h=='"'){if(t[i+1]=='"'){c+='"';i++}else qt=false}else c+=h}else if(h=='"')qt=true;else if(h==','){w.push(c);c=''}else if(h=='\n'||h=='\r'){if(h=='\r'&&t[i+1]=='\n')i++;w.push(c);r.push(w);w=[];c=''}else c+=h}if(c||w.length){w.push(c);r.push(w)}return r}
@@ -153,12 +154,12 @@ function applyLocal(o){
  else if(o.op=='renameLoc'){inv.locs=locs().map(l=>l==o.from?o.to:l);inv.items.forEach(x=>{if(x.loc==o.from)x.loc=o.to});if(iloc==o.from)iloc=o.to}
  else if(o.op=='clearDone')inv.manual=inv.manual.filter(x=>!x.done)}
 function mut(o){applyLocal(o);oq.push(o);saveInv();render();flush()}
-async function call(b){const r=await fetch(cfg.a,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({...b,token:cfg.t})});if(!r.ok)throw new Error('HTTP '+r.status);const j=await r.json();if(!j.ok)throw new Error(j.error||'Sheet error');return j}
+async function call(b){let r;try{r=await fetch(cfg.a,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({...b,token:cfg.t})})}catch{throw new Error('NETWORK')}if(!r.ok)throw new Error('HTTP '+r.status);const j=await r.json();if(!j.ok)throw new Error(j.error||'Sheet error');return j}
 async function flush(){if(busy||!oq.length||!cfg.a||!cfg.t)return !oq.length;busy=true;let ok=true;
- try{while(oq.length){await call(oq[0]);oq.shift();saveInv()}imsg=''}catch(e){ok=false;imsg='Saved on this device, will retry ('+(e.message||e)+').'}
+ try{while(oq.length){await call(oq[0]);oq.shift();saveInv()}imsg=''}catch(e){ok=false;imsg='Not synced, saved on this device and will retry: '+why(e)+'.'}
  busy=false;chrome();return ok}
 async function syncInv(){if(!cfg.a||!cfg.t)return;if(!(await flush()))return;
- try{const j=await call({op:'list'});if(!oq.length){inv={items:j.items,manual:j.manual,locs:j.locs};saveInv()}imsg=''}catch(e){imsg='Could not reach the sheet ('+(e.message||e)+'). Showing saved data.'}}
+ try{const j=await call({op:'list'});if(!oq.length){inv={items:j.items,manual:j.manual,locs:j.locs};saveInv()}imsg='';isync=new Date().toLocaleString();LS.setItem('isynced',isync)}catch(e){imsg='Not synced: '+why(e)+'. Showing data saved on this device'+(isync?' from '+isync:'')+'.'}}
 
 function chrome(){
  $('#ttl').textContent={groc:'Groceries',inv:'Inventory',buy:'To Buy'}[sec];
@@ -312,15 +313,26 @@ function settings(){sheet(`${pend.length?`<h3>Not in the sheet yet (${pend.lengt
  <h3 style="margin-top:20px">Inventory sync</h3><small>The web app URL and token from your Apps Script. They stay on this device.</small>
  <p class="mu" style="margin-bottom:4px">Apps Script web app URL</p><input class="in" id="ca" value="${esc(cfg.a)}" placeholder="https://script.google.com/macros/s/…/exec">
  <p class="mu" style="margin-bottom:4px">Token</p><input class="in" id="ct" type="password" autocomplete="off" value="${esc(cfg.t)}">
- <div class="row" style="margin-top:16px"><button class="btn p" id="sv">Save &amp; sync</button><button class="btn" id="cl">Close</button></div>
- <p class="mu">${esc(msg)} ${esc(imsg)} ${synced?'Last sync: '+esc(synced):''}</p>
+ <div class="row" style="margin-top:16px"><button class="btn p" id="sv">Save &amp; sync</button><button class="btn" id="tc">Test connection</button><button class="btn" id="cl">Close</button></div>
+ <p class="mu"><b>Groceries:</b> ${cfg.m?esc(msg||'not synced yet')+(synced?' Last sync: '+esc(synced):''):'no link set'}<br><b>Inventory:</b> ${!cfg.a||!cfg.t?'not connected':imsg?'✗ '+esc(imsg):isync?'✓ Synced with Google Sheets, '+esc(isync):'not synced yet'}</p><div id="tr" class="mu" style="color:var(--tx)"></div>
  <p class="mu" style="margin-bottom:4px">Or import grocery CSV files manually (works offline)</p>
  <div class="row"><label class="btn">Master_Log<input type="file" accept=".csv" hidden data-imp="m"></label><label class="btn">Online_Prices<input type="file" accept=".csv" hidden data-imp="o"></label></div>`);
  $('#sv').onclick=async()=>{cfg={m:$('#cm').value.trim(),o:$('#co').value.trim(),a:$('#ca').value.trim(),t:$('#ct').value.trim()};LS.setItem('cfg',JSON.stringify(cfg));await sync();settings()};
- $('#cl').onclick=()=>sheet('');
+ $('#cl').onclick=()=>sheet('');$('#tc').onclick=testConn;
  document.querySelectorAll('[data-cp]').forEach(b=>b.onclick=async()=>{const x=tsv(b.dataset.cp);try{await navigator.clipboard.writeText(x);b.textContent='Copied ✓'}catch{const t=$('#cpt');t.hidden=false;t.value=x;t.select()}});
  if($('#cpx'))$('#cpx').onclick=()=>{if(confirm('Remove all entries not yet in the sheet?')){pend=[];LS.setItem('pend','[]');build();render();settings()}};
  document.querySelectorAll('[data-imp]').forEach(i=>i.onchange=async e=>{const f=e.target.files[0];if(!f)return;raw[i.dataset.imp]=await f.text();LS.setItem('raw',JSON.stringify(raw));msg='Imported '+f.name;build();render();settings()})}
+async function testConn(){const out=$('#tr'),log=t=>{out.innerHTML+=t+'<br>'},u=$('#ca').value.trim(),t=$('#ct').value.trim();out.innerHTML='';
+ if(!u)return log('✗ Paste the web app URL first.');
+ if(!/^https:\/\/script\.google\.com\/(a\/macros\/[^/]+\/|macros\/)s\/[^/]+\/exec$/.test(u))log('✗ The URL shape is wrong. It must look like https://script.google.com/macros/s/…/exec (not /dev, and not the editor link).');else log('✓ URL shape looks right.');
+ try{await fetch(u,{mode:'no-cors'});log('✓ This device can reach Google at that address.')}catch{return log('✗ This device cannot reach script.google.com. Check the URL for typos, then try another network, switch a VPN on or off, or turn off content blockers.')}
+ const post=op=>fetch(u,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({op,token:t})});
+ let r;try{r=await post('ping')}catch{return log('✗ Google answers, but the reply is blocked. Most likely the deployment is not set to Execute as: Me / Who has access: Anyone (Google then returns a sign-in page), or script.googleusercontent.com is blocked on this network.')}
+ let j;try{j=await r.json()}catch{return log('✗ The reply was not JSON (HTTP '+r.status+'). The URL is probably not a deployed web app.')}
+ if(!j.ok)return log('✗ '+(j.error=='Unauthorized'?'The token is wrong. Run showToken in Apps Script and paste it again.':j.error=='Unknown operation'?'The deployed script is an OLD version. Deploy > Manage deployments > Edit > Version: New version > Deploy.':esc(j.error)));
+ log('✓ Connected to the script (version '+esc(j.version)+').');
+ if(j.version!=EXPECT)log('✗ Expected version '+EXPECT+'. Deploy > Manage deployments > Edit > New version.');
+ try{const l=await(await post('list')).json();log(l.ok?'✓ Inventory tabs found ('+l.items.length+' products).':'✗ '+esc(l.error))}catch{log('✗ Could not read the inventory tabs.')}}
 async function syncG(){if(!cfg.m)return;
  try{const get=u=>fetch(u,{cache:'no-store'}).then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.text()});
   const[m,o]=await Promise.all([get(cfg.m),cfg.o?get(cfg.o):raw.o]);raw={m,o};LS.setItem('raw',JSON.stringify(raw));
