@@ -1,43 +1,38 @@
-# Setup and testing checklist
+# Homeventory v2: update and migration guide
 
-## A. Google Apps Script (once)
-1. Open your workbook, then **Extensions > Apps Script**.
-2. Add the contents of **Code.gs** from this ZIP (replace the default `Code.gs`; there was no earlier script in the project). Save.
-3. In the function dropdown pick **setup**, press **Run**, and approve the permissions. It creates the tabs `Inventory`, `ToBuy_Manual` and `Locations` and generates your token. Open **Execution log** and copy the token. (`showToken` prints it again any time.)
-4. **Deploy > New deployment > Web app**. Execute as: **Me**. Who has access: **Anyone**. Deploy and copy the **Web app URL** (ends in `/exec`).
-   - The token is what protects the sheet, so keep it private.
-   - After any later change to Code.gs: **Deploy > Manage deployments > Edit > New version**.
+Nothing is deleted at any step. Your original columns (Quantity, Min quantity, Opened) stay exactly as they are.
 
-## B. GitHub (new repo, so the old app stays safe)
-Create a **new public repository** named `Homeventory`. Upload all files from this ZIP except `Code.gs` and this checklist (`index.html`, `sw.js`, `manifest.webmanifest`, the three icons). Then **Settings > Pages > Deploy from a branch > main / (root)**. Leave your old repo untouched. Never commit your token or web app URL; they are only typed into the app on your device.
+## 1. Update Apps Script
+1. Extensions > Apps Script. Replace the contents of `Code.gs` with the new `Code.gs`. Save.
+2. **Deploy > Manage deployments > pencil icon > Version: New version > Deploy.** (The URL stays the same.)
+   Until you do this, the app will say "Missing column(s)" or "Unknown operation": that is expected.
 
-## C. Connect the app
-Open the app, tap the gear icon, paste the **web app URL** and **token** under "Inventory sync", and tap **Save & sync**. Your grocery CSV links are kept (they are stored on the device).
-iPhone: Safari > Share > **Add to Home Screen**. If you already had the old icon, delete it and add it again.
+## 2. Back up and prepare (changes no stock numbers)
+1. In the function dropdown choose **v2_prepare** and press Run (approve if asked).
+2. It creates a tab named `Inventory_backup_YYYY-MM-DD_HHMM` (an exact copy), adds four columns to the right of `Inventory` (Unopened qty, Opened qty, Restock basis, Restock at), and builds a `Migration_Preview` tab.
+3. Open `Migration_Preview`. Each row shows your original text and what it would become:
+   - **Clear**: the text states the numbers explicitly (for example "4 unopened" or "2 unopened; 1 opened"). Ticked by default.
+   - **Review**: a reasonable but unstated assumption. Unticked. Tick it only if you agree.
+   - **Check**: ambiguous text (for example "500 ml, 1 opened" or "1 unopened; 1 opened nearly full"). Never applied. You fix these in the app: the card shows a **Check quantity** badge and your original text.
+   You can edit the proposed numbers in the preview before applying.
 
-## D. Testing checklist
-Groceries (should behave as before)
-- [ ] List, Prices and History open from the tabs under the title; search and sorting work.
-- [ ] Tick an item, change qty/note, add a grocery item, add a purchase (it appears under the pending badge).
-Inventory
-- [ ] Add a product with decimals (1.5 kg), a unit you typed yourself, and an expiry date. It appears under its location.
-- [ ] Typing a category/unit/brand you used before suggests it.
-- [ ] +/- changes quantity instantly; the change shows in the Google Sheet within a moment.
-- [ ] Search, location chips, Show (low stock / expiring / expired / opened) and Sort work.
-- [ ] Expiry badges: past date = Expired, within 7 days = Expires in Nd.
-- [ ] Edit locations: rename, add, remove.
-Automatic To Buy
-- [ ] Set quantity = minimum: item appears on To Buy with remaining quantity and location.
-- [ ] Raise quantity above the minimum: it disappears.
-- [ ] Blank minimum: never appears. Minimum 0 and quantity 0: appears.
-- [ ] Tick an automatic item, enter how many you bought: inventory quantity increases; item leaves the list once above its minimum.
-- [ ] Add a manual item, tick it, then "Clear done".
-Sheet sync
-- [ ] Change a quantity directly in the `Inventory` tab on your phone or laptop, then reopen the app (or wait for it to refresh when you switch back to it): To Buy updates.
-- [ ] Type a new row in `Inventory` with no ID; after the next app sync the ID column fills itself.
-- [ ] Turn on airplane mode, change a quantity (banner says it will retry), turn it off: the change reaches the sheet.
+## 3. Apply
+Run **v2_apply**. It fills only the new columns, only where they are empty, and only for ticked rows. It is safe to run twice.
 
-## E. If inventory shows "Not synced"
-Open the gear icon > **Test connection**. It checks, in order: URL shape, whether this device can reach Google, whether the reply gets through (permissions), the token, the deployed script version, and the inventory tabs. Each failed line says what to fix.
-Quick manual check: paste the web app URL into a browser tab. You should see `{"ok":true,"info":"Homeventory backend is running.","version":"hv-2026-12-02.1"}`. A Google sign-in page means access is not set to **Anyone**.
-After pasting a new Code.gs: **Deploy > Manage deployments > Edit > New version > Deploy** (the URL stays the same).
+## 4. GitHub
+Replace `index.html` and `sw.js` in your Homeventory repo. Keep the other files. Open the app, then close and reopen it once so the new version loads.
+
+## 5. Review each product's restock rule
+Nothing is reminding you yet unless an old minimum existed. Tap a product > More details > "Remind me when [Unopened/Opened] reaches [number]". Leave it blank for no reminder.
+
+## Testing checklist
+- [ ] Tuna shows 4 unopened, 0 opened.
+- [ ] Set tuna to remind at 1 unopened: it turns yellow at 1 and red at 0, and appears on To Buy.
+- [ ] "Open one" moves 1 from Unopened to Opened. Opened "−" lowers Opened. Nothing goes below 0.
+- [ ] A product with a "Check quantity" badge refuses +/− until you set the numbers.
+- [ ] Type text such as "4 cans" into an Unopened qty cell in the sheet: the app shows "?" and Check quantity and never overwrites it.
+- [ ] Change a quantity in the sheet, then tap + in the app on that product: the app refuses and refreshes instead of overwriting.
+- [ ] Quick Add (＋): name, location, unopened, unit. "Save & add another" keeps the location.
+- [ ] To Buy: tick an automatic item and enter how many unopened you bought; stock updates. Add a manual item that already exists in Inventory: you get a warning with "Add anyway".
+
+If inventory shows "Not synced", open the gear icon > Test connection.
