@@ -109,6 +109,8 @@ let cust=J('cust',[]),pend=J('pend',[]),fl='all',so='az',pq='',tab='list',q='',h
 const DEFLOC=['Bathroom','Pantry','Fridge','Freezer','Cleaning Cupboard','Medicine Cabinet'],SOON=7;
 let sec=LS.getItem('sec')||'groc',inv=J('inv',{items:[],manual:[],locs:[]}),oq=J('oq',[]),imsg='',iloc='all',ifl='all',iso='az',iqs='',busy=false,lastS=Date.now(),isync=LS.getItem('isynced')||'';
 const EXPECT='hv-2026-12-05.2',why=e=>e.message=='NETWORK'?"can't reach Google Apps Script (open ⚙︎ > Test connection)":(e.message||String(e));
+// cached data from the old (v1) script is in a different layout: never trust it
+if(inv.v!==EXPECT){const legacy=inv.items.length&&!inv.items.some(x=>'ver' in x);if(legacy){inv={items:[],manual:[],locs:[]};oq=oq.filter(o=>o.kind=='manual'||o.op=='clearDone')}inv.v=EXPECT;saveInv()}
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const fmt=n=>Math.round(n).toLocaleString('en-US');
 function csv(t){const r=[];let w=[],c='',qt=false;for(let i=0;i<t.length;i++){const h=t[i];if(qt){if(h=='"'){if(t[i+1]=='"'){c+='"';i++}else qt=false}else c+=h}else if(h=='"')qt=true;else if(h==','){w.push(c);c=''}else if(h=='\n'||h=='\r'){if(h=='\r'&&t[i+1]=='\n')i++;w.push(c);r.push(w);w=[];c=''}else c+=h}if(c||w.length){w.push(c);r.push(w)}return r}
@@ -176,17 +178,23 @@ function applyLocal(o){
 function mut(o){applyLocal(o);oq.push(o);saveInv();render();flush()}
 async function call(b){let r;try{r=await fetch(cfg.a,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({...b,token:cfg.t})})}catch{throw new Error('NETWORK')}
  if(!r.ok)throw new Error('HTTP '+r.status);const j=await r.json();if(!j.ok){const e=new Error(j.error||'Sheet error');e.code=j.code;throw e}return j}
+let bver='';
+async function backendOk(){if(bver==EXPECT)return true;
+ try{const j=await call({op:'ping'});bver=j.version||''}catch(e){if(e.message!='NETWORK'&&!e.code&&!/^HTTP/.test(e.message)&&/Unknown operation/.test(e.message))bver='old';else throw e}
+ if(bver!==EXPECT){imsg='Your Apps Script is an old version, so nothing was read or changed. In Apps Script: Deploy > Manage deployments > pencil > Version: New version > Deploy.';bver='';return false}return true}
 const KEEP=['AUTH','LOCKED','SCHEMA','ERROR'];   // stop and retry later; any other server refusal drops that one change
 async function flush(){if(busy||!oq.length||!cfg.a||!cfg.t)return !oq.length;busy=true;let ok=true;const lost=[];
- try{while(oq.length){const o=oq[0],id=o.id||(o.row&&o.row.id),it=o.kind!='manual'&&id?inv.items.find(x=>x.id==id):null;
+ try{if(!(await backendOk()))throw new Error('BACKEND');while(oq.length){const o=oq[0],id=o.id||(o.row&&o.row.id),it=o.kind!='manual'&&id?inv.items.find(x=>x.id==id):null;
    try{const j=await call({...o,ver:it?it.ver:undefined});if(it&&j.ver)it.ver=j.ver;oq.shift();saveInv()}
    catch(e){if(e.code&&!KEEP.includes(e.code)){lost.push((it?'“'+it.name+'”: ':'')+e.message);oq.shift();saveInv();continue}throw e}}
-  imsg=''}catch(e){ok=false;imsg='Not synced, saved on this device and will retry: '+why(e)+'.'}
+  imsg=''}catch(e){ok=false;if(e.message!='BACKEND')imsg='Not synced, saved on this device and will retry: '+why(e)+'.'}
  busy=false;
  if(lost.length&&ok){try{await pullInv()}catch{}render();toast('Not applied: '+lost[0]+(lost.length>1?' (+'+(lost.length-1)+' more)':'')+' Latest values loaded.')}
  chrome();return ok}
-async function pullInv(){const j=await call({op:'list'});if(!oq.length){inv={items:j.items,manual:j.manual,locs:j.locs};saveInv()}isync=new Date().toLocaleString();LS.setItem('isynced',isync)}
-async function syncInv(){if(!cfg.a||!cfg.t)return;if(!(await flush()))return;
+async function pullInv(){const j=await call({op:'list'});if(!oq.length){inv={items:j.items,manual:j.manual,locs:j.locs,v:EXPECT};saveInv()}isync=new Date().toLocaleString();LS.setItem('isynced',isync)}
+async function syncInv(){if(!cfg.a||!cfg.t)return;
+ try{if(!(await backendOk()))return}catch(e){imsg='Not synced: '+why(e)+'.';return}
+ if(!(await flush()))return;
  try{await pullInv();imsg=''}catch(e){imsg='Not synced: '+why(e)+'. Showing data saved on this device'+(isync?' from '+isync:'')+'.'}}
 
 function chrome(){
